@@ -7,8 +7,9 @@ Run from the Computer-Graphics folder using its existing virtual environment:
 ```
 
 Press any letter, Space, arrow key, or function key to generate two random
-points and replace the current line. Escape or the window's close button exits.
-The first line appears after a key press.
+points and add a new line. All earlier lines and their intersection markers
+remain visible, including after resizing the window. Escape or the window's
+close button exits. The first line appears after a key press.
 
 - Clipping rectangle: `x_min=-250`, `x_max=249`, `y_min=-200`, `y_max=199`.
   These are the bounds confirmed for this lab.

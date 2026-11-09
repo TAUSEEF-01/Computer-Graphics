@@ -12,7 +12,7 @@ Y_MIN, Y_MAX = -200, 199
 LEFT, RIGHT, BOTTOM, TOP = 1, 2, 4, 8  # Outcode order: top, bottom, right, left.
 VIEW_LEFT, VIEW_RIGHT = -WIDTH // 2, WIDTH // 2
 VIEW_BOTTOM, VIEW_TOP = -HEIGHT // 2, HEIGHT // 2
-line = None  # Wait for a key before generating the first line.
+lines = []  # Keep every generated line until the program closes.
 
 
 def out_code(x, y):
@@ -150,14 +150,13 @@ def draw_boundaries():
 
 
 def generate_line():
-    global line
     x0 = random.randint(VIEW_LEFT + 20, VIEW_RIGHT - 20)
     y0 = random.randint(VIEW_BOTTOM + 20, VIEW_TOP - 20)
     x1, y1 = x0, y0
     while (x0, y0) == (x1, y1):
         x1 = random.randint(VIEW_LEFT + 20, VIEW_RIGHT - 20)
         y1 = random.randint(VIEW_BOTTOM + 20, VIEW_TOP - 20)
-    line = (x0, y0, x1, y1)  # Replace the previous line on every key press.
+    lines.append((x0, y0, x1, y1))  # Add a line without removing earlier lines.
 
 
 def display():
@@ -165,8 +164,7 @@ def display():
     GL.glLoadIdentity()
     draw_boundaries()
 
-    if line is not None:
-        x0, y0, x1, y1 = line
+    for x0, y0, x1, y1 in lines:  # Redraw all saved lines on every refresh.
         draw_line(x0, y0, x1, y1, 1.0, (0.82, 0.84, 0.88))
         clipped = cohen_sutherland(x0, y0, x1, y1)
         if clipped is not None:
