@@ -58,12 +58,12 @@ def cyrus_beck_clip(start: Point, end: Point) -> ClipResult:
     parallel_outside = False
 
     for edge_point, normal in CLIP_EDGES:
-        denominator = dot(normal, direction)
+        denominator = dot(normal, direction) # (P1 - P0) . n
         signed_distance = dot(
-            normal, (start[0] - edge_point[0], start[1] - edge_point[1])
+            normal, (start[0] - edge_point[0], start[1] - edge_point[1]) # (P0 - Pe) . n
         )
 
-        if abs(denominator) <= EPSILON:
+        if abs(denominator) <= EPSILON: # denominator is zero, segment is parallel to edge
             # A parallel segment outside any one half-plane cannot be clipped
             # into the polygon. Parallel segments on/inside an edge are fine.
             if signed_distance > EPSILON:
@@ -76,13 +76,8 @@ def cyrus_beck_clip(start: Point, end: Point) -> ClipResult:
         else:
             t_enter = max(t_enter, t)  # Potentially entering intersection.
 
-    accepted = not parallel_outside and t_enter <= t_leave + EPSILON
-    if not accepted:
+    if parallel_outside or t_enter > t_leave:
         return ClipResult(t_enter, t_leave, False)
-
-    # Collapse tiny floating point gaps to a single tangent point.
-    if t_enter > t_leave:
-        t_enter = t_leave = (t_enter + t_leave) / 2.0
 
     return ClipResult(
         t_enter,

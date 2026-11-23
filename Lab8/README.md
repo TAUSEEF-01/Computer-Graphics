@@ -23,4 +23,5 @@ For each edge, the program computes
 `t = -N dot (P0 - PE) / (N dot (P1 - P0))`. A positive denominator updates
 `tLmin`; a negative denominator updates `tEmax`. Parallel edges are skipped,
 and a parallel segment outside the edge's half-plane marks the segment as
-rejected. The segment is accepted when `tEmax <= tLmin`.
+rejected. Otherwise, `tEmax > tLmin` rejects the segment and equality accepts
+a single point of contact.
