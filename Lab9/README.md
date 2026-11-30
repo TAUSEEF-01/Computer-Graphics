@@ -11,8 +11,12 @@ Each wheel has an inner circle, an outer circle, and eight connecting spokes.
 The yellow spoke and its outer endpoint identify the vertex traced in the
 terminal. The window shows the wheels, their directions and current signed
 angles, and controls.
-Circles use `GL_LINE_LOOP`, spokes use `GL_LINES`,
-and all wheel vertices are submitted through `glVertex2f`.
+Circles use `GL_LINE_LOOP` with `glVertex2f`. Spokes use Bresenham's line
+algorithm to select integer pixels between the transformed inner and outer
+endpoints. Those pixels are plotted using `GL_POINTS` and `glVertex2i`.
+The algorithm supports all eight octants and includes both endpoints.
+Coordinates are rounded only when rasterizing a spoke, so the matrix
+calculations and terminal output retain their fractional values.
 
 Space pauses/resumes the animation. N advances one 1-degree step and pauses.
 Escape or the window close button exits. Steps run every 16 ms, plus the time

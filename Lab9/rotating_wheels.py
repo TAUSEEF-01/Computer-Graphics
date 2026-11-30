@@ -170,6 +170,33 @@ def emit_vertex(point: Point) -> None:
     GL.glVertex2f(x, y)
 
 
+def draw_bresenham_line(start: Point, end: Point) -> None:
+    """Plot an endpoint-inclusive Bresenham line in any of the eight octants."""
+    # Keep fractional transformation results until the rasterization step.
+    x0, y0 = round(start[0]), round(start[1])
+    x1, y1 = round(end[0]), round(end[1])
+    dx = abs(x1 - x0)
+    dy = -abs(y1 - y0)
+    step_x = 1 if x0 < x1 else -1
+    step_y = 1 if y0 < y1 else -1
+    error = dx + dy
+
+    GL.glBegin(GL.GL_POINTS)
+    while True:
+        GL.glVertex2i(x0, y0)
+        if x0 == x1 and y0 == y1:
+            break
+
+        twice_error = 2 * error
+        if twice_error >= dy:
+            error += dy
+            x0 += step_x
+        if twice_error <= dx:
+            error += dx
+            y0 += step_y
+    GL.glEnd()
+
+
 def draw_wheel(frame: WheelFrame) -> None:
     vertices = frame.stages[-1]
     GL.glColor3f(*frame.wheel.color)
@@ -180,20 +207,15 @@ def draw_wheel(frame: WheelFrame) -> None:
             emit_vertex(point)
         GL.glEnd()
 
-    GL.glBegin(GL.GL_LINES)
+    GL.glPointSize(2.0)
     for spoke in range(SPOKE_COUNT):
         index = spoke * CIRCLE_SEGMENTS // SPOKE_COUNT
-        emit_vertex(vertices[CIRCLE_SEGMENTS + index])
-        emit_vertex(vertices[index])
-    GL.glEnd()
+        draw_bresenham_line(vertices[CIRCLE_SEGMENTS + index], vertices[index])
 
     # Highlight one spoke so the rotation of the circular wheel is visible.
     GL.glColor3f(*MARKER_COLOR)
-    GL.glLineWidth(3.0)
-    GL.glBegin(GL.GL_LINES)
-    emit_vertex(vertices[CIRCLE_SEGMENTS])
-    emit_vertex(vertices[0])
-    GL.glEnd()
+    GL.glPointSize(3.0)
+    draw_bresenham_line(vertices[CIRCLE_SEGMENTS], vertices[0])
     GL.glPointSize(8.0)
     GL.glBegin(GL.GL_POINTS)
     emit_vertex(vertices[0])
