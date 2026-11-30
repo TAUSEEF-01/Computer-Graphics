@@ -206,8 +206,9 @@ def display() -> None:
     draw_text(20, HEIGHT - 28, "Space: pause/resume | N: step with full terminal trace | Esc: quit")
     for frame in frames:
         wheel = frame.wheel
-        draw_text(wheel.center[0] - len(wheel.name) * 4, HEIGHT - 65,
-                  wheel.name, wheel.color)
+        label = f"{wheel.name} | theta = {frame.angle:+.0f} degrees"
+        draw_text(wheel.center[0] - len(label) * 4, HEIGHT - 65,
+                  label, wheel.color)
         draw_wheel(frame)
     GLUT.glutSwapBuffers()
 

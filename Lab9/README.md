@@ -9,7 +9,8 @@ Run from the `Computer-Graphics` folder with its existing virtual environment.
 The left wheel rotates clockwise and the right wheel rotates counterclockwise.
 Each wheel has an inner circle, an outer circle, and eight connecting spokes.
 The yellow spoke and its outer endpoint identify the vertex traced in the
-terminal. The window shows the wheels, direction labels, and controls.
+terminal. The window shows the wheels, their directions and current signed
+angles, and controls.
 Circles use `GL_LINE_LOOP`, spokes use `GL_LINES`,
 and all wheel vertices are submitted through `glVertex2f`.
 
