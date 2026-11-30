@@ -94,13 +94,13 @@ def wheel_vertices(wheel: Wheel) -> list[Point]:
 def transform_wheel(wheel: Wheel, angle: float) -> WheelFrame:
     """Class 10, slides 32-34: Pnew = T(C) * R(theta) * T(-C) * P."""
     cx, cy = wheel.center
-    to_origin = translation_matrix(-cx, -cy)
-    rotate = rotation_matrix(angle)
-    to_center = translation_matrix(cx, cy)
-    original = wheel_vertices(wheel)
-    centered = [transform_point(to_origin, point) for point in original]
-    rotated = [transform_point(rotate, point) for point in centered]
-    transformed = [transform_point(to_center, point) for point in rotated]
+    to_origin = translation_matrix(-cx, -cy) # matrix to move the wheel's center to the origin
+    rotate = rotation_matrix(angle) # matrix to rotate the wheel by the specified angle
+    to_center = translation_matrix(cx, cy) # matrix to move the wheel's center back to its original position
+    original = wheel_vertices(wheel) # list of points representing the wheel's vertices before any transformations
+    centered = [transform_point(to_origin, point) for point in original] # list of points representing the wheel's vertices after being moved to the origin
+    rotated = [transform_point(rotate, point) for point in centered] # list of points representing the wheel's vertices after being rotated around the origin
+    transformed = [transform_point(to_center, point) for point in rotated] # list of points representing the wheel's vertices after being moved back to its original position
     combined = multiply_matrices(to_center, multiply_matrices(rotate, to_origin))
     return WheelFrame(wheel, angle, (to_origin, rotate, to_center), combined,
                       (original, centered, rotated, transformed))
