@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from OpenGL import GL, GLUT
 
 
-WIDTH, HEIGHT = 1200, 520
+WIDTH, HEIGHT = 1200, 800
 INNER_RADIUS, OUTER_RADIUS = 38.0, 145.0
 CIRCLE_SEGMENTS = 96
 SPOKE_COUNT = 8
@@ -40,8 +40,8 @@ class WheelFrame:
 
 
 WHEELS = (
-    Wheel("Clockwise", (300.0, 260.0), -1, (0.25, 0.80, 1.0)),
-    Wheel("Counterclockwise", (900.0, 260.0), 1, (1.0, 0.55, 0.30)),
+    Wheel("Clockwise", (WIDTH / 4, 3 * HEIGHT / 4), -1, (0.25, 0.80, 1.0)),
+    Wheel("Counterclockwise", (3 * WIDTH / 4, 3 * HEIGHT / 4), 1, (1.0, 0.55, 0.30)),
 )
 frames: list[WheelFrame] = []
 step_number = 0
@@ -197,6 +197,14 @@ def draw_bresenham_line(start: Point, end: Point) -> None:
     GL.glEnd()
 
 
+def draw_grid() -> None:
+    """Divide the window into four cells using Bresenham grid lines."""
+    GL.glColor3f(0.35, 0.40, 0.48)
+    GL.glPointSize(1.0)
+    draw_bresenham_line((WIDTH / 2, 0.0, 1.0), (WIDTH / 2, HEIGHT - 1, 1.0))
+    draw_bresenham_line((0.0, HEIGHT / 2, 1.0), (WIDTH - 1, HEIGHT / 2, 1.0))
+
+
 def draw_wheel(frame: WheelFrame) -> None:
     vertices = frame.stages[-1]
     GL.glColor3f(*frame.wheel.color)
@@ -225,11 +233,12 @@ def draw_wheel(frame: WheelFrame) -> None:
 def display() -> None:
     GL.glClear(GL.GL_COLOR_BUFFER_BIT)
     GL.glLoadIdentity()
-    draw_text(20, HEIGHT - 28, "Space: pause/resume | N: step with full terminal trace | Esc: quit")
+    draw_grid()
+    draw_text(20, HEIGHT - 22, "Space: pause/resume | N: step with full terminal trace | Esc: quit")
     for frame in frames:
         wheel = frame.wheel
         label = f"{wheel.name} | theta = {frame.angle:+.0f} degrees"
-        draw_text(wheel.center[0] - len(label) * 4, HEIGHT - 65,
+        draw_text(wheel.center[0] - len(label) * 4, HEIGHT - 45,
                   label, wheel.color)
         draw_wheel(frame)
     GLUT.glutSwapBuffers()

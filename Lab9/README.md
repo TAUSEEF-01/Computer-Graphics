@@ -7,6 +7,9 @@ Run from the `Computer-Graphics` folder with its existing virtual environment.
 ```
 
 The left wheel rotates clockwise and the right wheel rotates counterclockwise.
+The window has a 2x2 grid, with the wheels centered in its upper-left and
+upper-right cells. The horizontal and vertical grid lines use Bresenham's
+algorithm as well.
 Each wheel has an inner circle, an outer circle, and eight connecting spokes.
 The yellow spoke and its outer endpoint identify the vertex traced in the
 terminal. The window shows the wheels, their directions and current signed
