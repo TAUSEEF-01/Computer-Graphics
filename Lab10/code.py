@@ -3,7 +3,8 @@
 The cube is modelled around (0, 0, 0) with vertices at (+-s, +-s, +-s), so its
 edge is 2 * s and every starting coordinate is an integer. On every key press
 all eight 3D vertices are rotated about the Y axis with the matrix from
-Class_11_Transformation-3d.pdf (page 24) and projected to 2D orthographically.
+Class_11_Transformation-3d.pdf (page 24) and projected to 2D orthographically,
+with the 2D points rounded to whole pixels.
 The projection drops z, so the front and back planes overlap. The cube is a
 transparent wireframe drawn with Bresenham's line algorithm: edges of faces
 turned toward the viewer are bright, and edges behind them are faded. The top
@@ -25,7 +26,7 @@ EPSILON = 1e-9  # A face whose normal z is within this of 0 is edge-on (hidden).
 
 # PDF's homogeneous vector: (x, y, z, 1) for points, (x, y, z, 0) for directions.
 Point3D = tuple[float, float, float, float]
-Point2D = tuple[float, float]
+Point2D = tuple[int, int]  # Whole screen pixels.
 Matrix = tuple[tuple[float, ...], ...]
 Color = tuple[float, float, float]
 
@@ -41,7 +42,7 @@ VERTEX_NAMES = "ABCDEFGH"
 CHAR_WIDTH, LINE_HEIGHT = 8, 16  # GLUT_BITMAP_8_BY_13 glyph width; text line spacing.
 LABEL_GAP = 10  # Horizontal space between a vertex and a label at its side.
 AXIS_MARGIN = 20  # Gap between the axes' ends and the window border.
-AXIS_TOP = HEIGHT / 2 - 110  # The Y axis stops below the header text.
+AXIS_TOP = HEIGHT // 2 - 110  # The Y axis stops below the header text.
 
 
 @dataclass(frozen=True)
@@ -116,9 +117,10 @@ def transform_point(matrix: Matrix, point: Point3D) -> Point3D:
 
 
 def project_point(point: Point3D) -> Point2D:
-    """Orthographically project a 3D vertex and shift it to the screen center."""
+    """Orthographically project a 3D vertex, shift it to the screen center, and
+    round it to whole pixels."""
     x, y, _z, _w = transform_point(ORTHOGRAPHIC, point)
-    return SCREEN_CENTER[0] + x, SCREEN_CENTER[1] + y
+    return round(SCREEN_CENTER[0] + x), round(SCREEN_CENTER[1] + y)
 
 
 def tidy(value: float, digits: int) -> float:
@@ -132,7 +134,7 @@ def format_3d(point: Point3D, digits: int = 2) -> str:
 
 
 def format_2d(point: Point2D) -> str:
-    return f"({tidy(point[0], 2):8.2f}, {tidy(point[1], 2):8.2f})"
+    return f"({point[0]:8d}, {point[1]:8d})"
 
 
 def print_calculations(rotation: Matrix, normal_z: list[float]) -> None:
@@ -152,7 +154,7 @@ def print_calculations(rotation: Matrix, normal_z: list[float]) -> None:
         output.append(f"  {face.name:<7} normal z = {tidy(z, 5):+.5f}  {state}")
     output.append("Visible edges (bright): " + edge_names(visible_edges))
     output.append("Hidden edges (faded):   " + (edge_names(hidden_edges) or "none"))
-    output.append("Rotated 3D = R_y(theta) * Original 3D;  2D = center + (x, y), z is dropped")
+    output.append("Rotated 3D = R_y(theta) * Original 3D;  2D = round(center + (x, y)), z is dropped")
     output.append(f"{'Vertex':<7} {'Original 3D (x, y, z)':<30} "
                   f"{'Rotated 3D (x, y, z)':<30} {'Projected 2D (x, y)':<22} Visible")
     for index, (original, rotated, flat) in enumerate(zip(cube_3d, rotated_3d,
@@ -198,9 +200,8 @@ def draw_text(x: float, y: float, text: str, color: Color = TEXT_COLOR) -> None:
 
 def draw_bresenham_line(start: Point2D, end: Point2D) -> None:
     """Plot an endpoint-inclusive Bresenham line in any of the eight octants."""
-    # Keep fractional projection results until the rasterization step.
-    x0, y0 = round(start[0]), round(start[1])
-    x1, y1 = round(end[0]), round(end[1])
+    x0, y0 = start
+    x1, y1 = end
     dx = abs(x1 - x0)
     dy = -abs(y1 - y0)
     step_x = 1 if x0 < x1 else -1
@@ -226,11 +227,11 @@ def draw_bresenham_line(start: Point2D, end: Point2D) -> None:
 def draw_axes() -> None:
     """Draw the X and Y axes through the cube center (the 3D origin)."""
     cx, cy = SCREEN_CENTER
-    x_end, y_end = WIDTH / 2 - AXIS_MARGIN, AXIS_TOP
+    x_end, y_end = WIDTH // 2 - AXIS_MARGIN, AXIS_TOP
     GL.glColor3f(*AXIS_COLOR)
     GL.glPointSize(1.0)
-    draw_bresenham_line((-WIDTH / 2 + AXIS_MARGIN, cy), (x_end, cy))
-    draw_bresenham_line((cx, -HEIGHT / 2 + AXIS_MARGIN), (cx, y_end))
+    draw_bresenham_line((-(WIDTH // 2) + AXIS_MARGIN, cy), (x_end, cy))
+    draw_bresenham_line((cx, -(HEIGHT // 2) + AXIS_MARGIN), (cx, y_end))
     # Arrowheads mark the positive directions.
     draw_bresenham_line((x_end - 10, cy + 5), (x_end, cy))
     draw_bresenham_line((x_end - 10, cy - 5), (x_end, cy))
@@ -265,7 +266,7 @@ def draw_cube() -> None:
     GL.glPointSize(7.0)
     GL.glBegin(GL.GL_POINTS)
     for index in sorted(visible_vertices):
-        GL.glVertex2f(*projected_2d[index])
+        GL.glVertex2i(*projected_2d[index])
     GL.glEnd()
 
     for text, x, y in place_labels():
@@ -298,7 +299,7 @@ def place_labels() -> list[tuple[str, float, float]]:
                      key=lambda index: projected_2d[index][0])
         for position, index in enumerate(row):
             x, y = projected_2d[index]
-            text = f"{VERTEX_NAMES[index]} ({tidy(x, 1):g}, {tidy(y, 1):g})"
+            text = f"{VERTEX_NAMES[index]} ({x}, {y})"
             width = len(text) * CHAR_WIDTH
             if position == 0:
                 label_x = x - LABEL_GAP - width
@@ -370,6 +371,8 @@ def main() -> None:
     global cube_3d
     if not isinstance(S, int) or S <= 0:
         raise ValueError("S must be a positive integer.")
+    if not all(isinstance(value, int) for value in SCREEN_CENTER):
+        raise ValueError("SCREEN_CENTER must be two integers.")
     # The widest view is at 45 degrees, where two corners are s * sqrt(2) from
     # the Y axis. Rotation about Y never changes the height.
     if (abs(SCREEN_CENTER[0]) + S * math.sqrt(2.0) > WIDTH / 2
