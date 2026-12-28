@@ -91,10 +91,26 @@ For t = 5 degrees: cos 5 = 0.99619, sin 5 = 0.08716.
 [  0.00000   0.00000   0.00000   1.00000 ]
 ```
 
-Note on the PDF: the text of page 24 writes `Znew = Yold*cos - Xold*sin`,
-but the matrix on the same page, and the worked example on page 27, use Zold.
-The code follows the matrix: `Znew = -Xold*sin + Zold*cos`. Check with the
-page 27 example: (1, 2, 3) rotated 90 degrees about Y gives (3, 2, -1).
+**Note on the PDF.** The equations on page 24 and the worked example on page
+27 both write `Znew = Yold*cos - Xold*sin`. The matrix on page 24 says
+otherwise: its third row `(-sin, 0, cos, 0)` gives `Znew = -Xold*sin + Zold*cos`.
+The code follows the matrix, because the written equation is not a rotation:
+
+- **The page 27 example cannot tell them apart.** With t = 90 degrees,
+  cos 90 = 0 removes the cos term, so both formulas give (1, 2, 3) -> (3, 2, -1).
+- **At 5 degrees they disagree on the cube.** Vertex C = (-100, -100, 100):
+  - matrix: z' = -0.08716*(-100) + 0.99619*100 = **108.335**
+  - written equation: z' = 0.99619*(-100) - 0.08716*(-100) = **-90.904**
+
+  They only agree on vertices where y = z, such as A = (100, 100, 100).
+- **A rotation about Y must leave the Y axis fixed.** The point (0, 1, 0) stays
+  (0, 1, 0) with the matrix. The written equation moves it to (0, 1, 0.996),
+  since z' = 1*cos 5 - 0.
+- **A rotation keeps distances.** C is 173.205 from the origin. The matrix keeps
+  it at 173.205; the written equation shrinks it to 162.871, which would
+  distort the cube.
+
+So `Yold` in the written equation is a typo for `Zold`.
 
 ### Step 3: rotate every vertex (`transform_point`)
 
@@ -312,216 +328,227 @@ for example 175 + 5 = 180, and 180 + 5 = 185 becomes -175.
 
 ## 3. Line-by-line walk-through of `code.py`
 
-### Imports and constants
+Line numbers (**L…**) refer to the current [code.py](code.py). Short lines are
+quoted in full; long ones are described.
 
-```python
-import math                      # sin, cos, radians, sqrt, remainder
-import sys                       # sys.argv[0] is passed to GLUT
-from dataclasses import dataclass
-from OpenGL import GL, GLUT      # drawing (GL) and window/keyboard (GLUT)
+### L1–18: docstring and imports
 
-WIDTH, HEIGHT = 1000, 800        # window size in pixels
-S = 100                          # vertices at (+-S, +-S, +-S); edge = 2*S
-SCREEN_CENTER = (0, 0)           # where the cube's center is drawn on screen
-ANGLE_STEP = 5.0                 # degrees per key press
-EPSILON = 1e-9                   # normal z within this of 0 means edge-on
-```
+- **L1–12** Module docstring: a summary of what the program does.
+- **L14** `import math` gives `radians`, `sin`, `cos`, `sqrt`, `isfinite` and `remainder`.
+- **L15** `import sys` gives `sys.argv[0]`, the program name, which GLUT wants at startup.
+- **L16** `from dataclasses import dataclass` is used to define `Face`.
+- **L18** `from OpenGL import GL, GLUT`: `GL` draws points, rectangles and colours; `GLUT` opens the window, reads the keyboard and draws text.
 
-`Point3D`, `Point2D`, `Matrix`, `Color` are type aliases only. The colour
-constants are (red, green, blue) from 0 to 1. `HIDDEN_FADE = 0.5` is how much
-of its colour a faded edge keeps. `CHAR_WIDTH, LINE_HEIGHT = 8, 16` are the font
-glyph width and line spacing used for label boxes. `LABEL_GAP`, `AXIS_MARGIN`
-and `AXIS_TOP` are layout distances for labels and axes.
+### L21–45: settings and constants
 
-### Cube data
+- **L21** `WIDTH, HEIGHT = 1000, 800` is the window size in pixels.
+- **L22** `S = 100` is half the cube's edge. Vertices are at (±100, ±100, ±100), so the edge is 2S = 200 and no coordinate is a fraction.
+- **L23** `SCREEN_CENTER = (0, 0)` is where the cube's center is drawn. (0, 0) is the middle of the window.
+- **L24** `ANGLE_STEP = 5.0` is the number of degrees turned per arrow key press.
+- **L25** `EPSILON = 1e-9`: a face counts as visible only if its rotated normal z is greater than this. Top and bottom give exactly 0, and at 90 degrees the front gives cos 90 = 0.00000000000000006 because of floating point. Both count as edge-on, not visible.
+- **L27–31** Type names, for readability only. `Point3D` is the PDF's homogeneous `(x, y, z, 1)`; `Point2D` is a pair of whole pixels; `Matrix` is a tuple of rows; `Color` is (red, green, blue).
+- **L33–40** Colours as (red, green, blue), each from 0 to 1: background, text, axes, front plane, back plane, connecting edges, vertex dots.
+- **L36** `HIDDEN_FADE = 0.5`: a faded edge keeps half of its colour (Step 8).
+- **L41** `VERTEX_NAMES = "ABCDEFGH"`: vertex index 0 is A, 1 is B, …, 7 is H.
+- **L42** `CHAR_WIDTH, LINE_HEIGHT = 8, 16`: each character of the 8x13 font is 8 pixels wide; labels are spaced 16 pixels apart vertically.
+- **L43** `LABEL_GAP = 10` is the space between a vertex and a label placed beside it.
+- **L44** `AXIS_MARGIN = 20` is the space between the axes' ends and the window border.
+- **L45** `AXIS_TOP = HEIGHT // 2 - 110` = 400 − 110 = 290, so the Y axis stops below the header text.
 
-```python
-@dataclass(frozen=True)
-class Face:
-    name: str
-    vertices: tuple[int, int, int, int]   # indices around the face, in order
-    normal: Point3D                       # outward normal (w = 0)
-```
+### L48–85: cube data and state
 
-A read-only record for one face.
+- **L48** `@dataclass(frozen=True)` makes `Face` a simple read-only record.
+- **L49–52** `class Face`: a name, the four vertex indices in order around the face (so neighbouring indices form an edge), and the outward normal written as a direction `(x, y, z, 0)`.
+- **L56–60** `EDGES`: the 12 edges as pairs of vertex indices. L57 is the front plane (A-B, B-C, C-D, D-A), L58 the back plane (E-F, F-G, G-H, H-E), and L59 the edges joining them (A-E, B-F, C-G, D-H).
+- **L61** `EDGE_COLORS`: one colour per edge in the same order: four blue, four orange, four green.
+- **L62–69** `FACES`: the six faces. Front (A, B, C, D) has normal +z, back (E, F, G, H) −z, right (A, D, H, E) +x, left (B, F, G, C) −x, top (A, E, F, B) +y, bottom (D, C, G, H) −y.
+- **L71–76** `ORTHOGRAPHIC`: the 4x4 projection matrix of Step 4. Rows 1, 2 and 4 copy x, y and 1; row 3 is all zeros, which drops z.
+- **L78** `angle = 0.0` is the current rotation in degrees.
+- **L79** `cube_3d` holds the 8 original vertices. It is filled once in `main`.
+- **L80** `rotated_3d` holds the 8 vertices after rotation (Step 3).
+- **L81** `projected_2d` holds the 8 integer screen points (Step 4).
+- **L82–85** `visible_faces`, `visible_edges`, `hidden_edges` and `visible_vertices` record what faces the viewer (Steps 5 and 6).
 
-```python
-EDGES = ((0,1),(1,2),(2,3),(3,0),   # front plane
-         (4,5),(5,6),(6,7),(7,4),   # back plane
-         (0,4),(1,5),(2,6),(3,7))   # edges joining the planes
-EDGE_COLORS = (FRONT_COLOR,)*4 + (BACK_COLOR,)*4 + (SIDE_COLOR,)*4
-```
+### L88–92: `cube_vertices` (Step 1)
 
-12 edges as pairs of vertex indices and one colour per edge in the same order.
+- **L90** `front = [(s, s, s, 1), (-s, s, s, 1), (-s, -s, s, 1), (s, -s, s, 1)]` is the front plane exactly as given in the lab, at z = +s.
+- **L91** `back = [(x, y, -z, w) for x, y, z, w in front]` copies each front vertex and flips the sign of z, giving the back plane at z = −s.
+- **L92** `return front + back`: indices 0–3 are A–D and 4–7 are E–H.
 
-```python
-FACES = (Face("Front", (0,1,2,3), (0,0,1,0)), Face("Back", (4,5,6,7), (0,0,-1,0)),
-         Face("Right", (0,3,7,4), (1,0,0,0)),  Face("Left", (1,5,6,2), (-1,0,0,0)),
-         Face("Top", (0,4,5,1), (0,1,0,0)),    Face("Bottom", (3,2,6,7), (0,-1,0,0)))
-```
+### L95–109: `rotation_y_matrix` (Step 2)
 
-The six faces with their outward normals (front +z, back -z, right +x, left
--x, top +y, bottom -y).
+- **L96–101** Docstring, including the note about the PDF's `Yold` typo (Step 2 explains it).
+- **L102** `theta = math.radians(angle_degrees)`: Python's trig functions use radians. 5 degrees = 5π/180 = 0.08727 rad.
+- **L103** `cosine, sine = math.cos(theta), math.sin(theta)`: for 5 degrees, 0.99619 and 0.08716.
+- **L104–109** Returns the four rows of the page 24 matrix: `(cos, 0, sin, 0)`, `(0, 1, 0, 0)`, `(-sin, 0, cos, 0)`, `(0, 0, 0, 1)`.
 
-```python
-ORTHOGRAPHIC = ((1,0,0,0), (0,1,0,0), (0,0,0,0), (0,0,0,1))
-```
+### L112–117: `transform_point` (matrix × point)
 
-The projection matrix of Step 4.
+- **L114** `x, y, z, w = point` unpacks the point.
+- **L115–116** For each matrix row, computes `row[0]*x + row[1]*y + row[2]*z + row[3]*w`, a dot product. The four results are unpacked into `r0, r1, r2, r3`.
+- **L117** `return r0, r1, r2, r3` is the transformed point. Step 3 shows this with numbers for vertex A.
 
-```python
-angle = 0.0
-cube_3d = []; rotated_3d = []; projected_2d = []
-visible_faces = []; visible_edges = []; hidden_edges = []; visible_vertices = set()
-```
+### L120–124: `project_point` (Step 4)
 
-State that changes at every key press: current angle, the three vertex lists
-(original, rotated, projected) and what is visible.
+- **L123** Multiplies by `ORTHOGRAPHIC` and keeps x and y. The `_z` and `_w` names mark values that are not used.
+- **L124** `return round(SCREEN_CENTER[0] + x), round(SCREEN_CENTER[1] + y)` shifts to the screen center and rounds to whole pixels, e.g. 108.335 becomes 108.
 
-### Math functions
+### L127–138: formatting helpers
 
-```python
-def cube_vertices(s):
-    front = [(s, s, s, 1), (-s, s, s, 1), (-s, -s, s, 1), (s, -s, s, 1)]
-    back = [(x, y, -z, w) for x, y, z, w in front]
-    return front + back
-```
+- **L129** `return round(value, digits) + 0.0` rounds for printing. Adding `0.0` turns `-0.0` into `0.0`, so the output never shows `-0.00`.
+- **L133–134** `format_3d` writes `(x, y, z)` with each value 8 characters wide and `digits` decimals (`8.{digits}f`). With `digits=0` the original integers print without decimals.
+- **L138** `format_2d` writes the integer 2D point, each value 8 characters wide (`8d`).
 
-Builds the front plane from the lab's definition, then the back plane by
-negating z.
+### L141–166: `print_calculations` (Step 10)
 
-```python
-def rotation_y_matrix(angle_degrees):
-    theta = math.radians(angle_degrees)
-    cosine, sine = math.cos(theta), math.sin(theta)
-    return ((cosine, 0, sine, 0), (0, 1, 0, 0), (-sine, 0, cosine, 0), (0, 0, 0, 1))
-```
+- **L143–148** Starts the report: a line of 96 `=` signs, then theta (`+.0f` prints a sign and no decimals, e.g. `+5`), s, the edge length and the center.
+- **L149–150** The four rows of the rotation matrix, 5 decimals each.
+- **L151–155** For each face, its rotated normal z and `visible` (z > EPSILON) or `hidden`.
+- **L156–157** The bright and faded edge lists. `or "none"` prints `none` if the list is empty.
+- **L158** A reminder of the formulas used.
+- **L159–160** The table header. `:<30` pads a column to 30 characters, so columns line up.
+- **L161–165** One row per vertex. `zip` walks the original, rotated and projected lists together; `enumerate` supplies the index, which gives the name and the visible flag.
+- **L166** `print("\n".join(output), flush=True)` prints the whole report at once. `flush=True` makes it appear immediately.
 
-Converts degrees to radians (Python's trig functions use radians) and returns
-the matrix of Step 2.
+### L169–170: `edge_names`
 
-```python
-def transform_point(matrix, point):
-    x, y, z, w = point
-    r0, r1, r2, r3 = (row[0]*x + row[1]*y + row[2]*z + row[3]*w for row in matrix)
-    return r0, r1, r2, r3
-```
+- **L170** Turns edge indices into text, e.g. index 0 = (0, 1) becomes `AB`.
 
-Matrix times point: each result is one matrix row dotted with `(x, y, z, w)`.
+### L173–192: `update_cube` (runs at start and on every key press)
 
-```python
-def project_point(point):
-    x, y, _z, _w = transform_point(ORTHOGRAPHIC, point)
-    return round(SCREEN_CENTER[0] + x), round(SCREEN_CENTER[1] + y)
-```
+- **L175–176** `global …`: these module variables are reassigned inside the function, so Python must be told they are not local.
+- **L177** `rotation = rotation_y_matrix(angle)` builds the matrix for the current angle.
+- **L179** Rotates all 8 vertices, always from the original `cube_3d` (Step 3). Starting from the original each time stops errors from building up over many presses.
+- **L180** Projects all 8 rotated vertices to integer screen points (Step 4).
+- **L184** Rotates each face's normal with the same matrix and keeps index `[2]`, the z value (Step 5).
+- **L185** Keeps the faces whose normal z is greater than `EPSILON`.
+- **L186–187** Collects the edges of the visible faces. `zip(v, v[1:] + v[:1])` pairs each vertex with the next one, wrapping from the last back to the first. `frozenset` makes (0, 1) and (1, 0) the same edge.
+- **L188–189** `visible_edges`: the indices in `EDGES` whose edge is on a visible face. Keeping `EDGES` order keeps the colours matched.
+- **L190** `hidden_edges`: every other edge (Step 6).
+- **L191** `visible_vertices`: every vertex of a visible face. Only these get a dot and a label.
+- **L192** Prints the report (Step 10).
 
-Applies the projection matrix, shifts to the screen center, rounds to integer
-pixels.
+### L195–199: `draw_text`
 
-### Printing helpers
+- **L196** `GL.glColor3f(*color)` sets the colour; `*` unpacks the (r, g, b) tuple into three arguments.
+- **L197** `GL.glRasterPos2f(x, y)` puts the text cursor at (x, y), the left end of the text's baseline.
+- **L198–199** Draws each character with the 8x13 bitmap font. `ord` gives the character's code number.
 
-`tidy(value, digits)` rounds and adds `0.0` so `-0.0` prints as `0.0`.
-`format_3d` and `format_2d` produce fixed-width text so the table columns line
-up (`format_3d(point, digits=0)` prints the original integers without
-decimals). `edge_names` turns edge indices into text such as `AB, BC`.
-`print_calculations` builds the whole terminal report as a list of lines and
-prints them in one call.
+### L202–225: `draw_bresenham_line` (Step 7)
 
-### `update_cube`: the calculation for one key press
+- **L204–205** `x0, y0 = start` and `x1, y1 = end`: integer start and end pixels.
+- **L206** `dx = abs(x1 - x0)` is the horizontal distance.
+- **L207** `dy = -abs(y1 - y0)` is the vertical distance, stored as a negative number. This lets one error term handle every slope.
+- **L208–209** `step_x` and `step_y` are +1 or −1, the direction toward the end point.
+- **L210** `error = dx + dy` starts the error term.
+- **L212** `GL.glBegin(GL.GL_POINTS)`: every vertex sent until `glEnd` is drawn as a point.
+- **L214** `GL.glVertex2i(x0, y0)` plots the current pixel.
+- **L215–216** Stops once the end pixel has been plotted, so both endpoints are drawn.
+- **L218** `twice_error = 2 * error`.
+- **L219–221** If `2*error >= dy`, the line has moved far enough horizontally: add `dy` to the error and step x.
+- **L222–224** If `2*error <= dx`, it has moved far enough vertically: add `dx` to the error and step y. When both tests pass, the step is diagonal.
+- **L225** `GL.glEnd()` finishes the batch of points.
 
-```python
-rotation = rotation_y_matrix(angle)
-rotated_3d = [transform_point(rotation, point) for point in cube_3d]      # Step 3
-projected_2d = [project_point(point) for point in rotated_3d]             # Step 4
-normal_z = [transform_point(rotation, face.normal)[2] for face in FACES]  # Step 5
-visible_faces = [face for face, z in zip(FACES, normal_z) if z > EPSILON]
-face_edges = {frozenset(pair) for face in visible_faces
-              for pair in zip(face.vertices, face.vertices[1:] + face.vertices[:1])}
-visible_edges = [i for i, edge in enumerate(EDGES) if frozenset(edge) in face_edges]
-hidden_edges = [i for i in range(len(EDGES)) if i not in visible_edges]  # Step 6
-visible_vertices = {i for face in visible_faces for i in face.vertices}
-print_calculations(rotation, normal_z)                                    # Step 10
-```
+### L228–243: `draw_axes`
 
-`zip(v, v[1:] + v[:1])` pairs each vertex with the next, wrapping from the last
-back to the first. `frozenset` makes edge (0, 1) equal to (1, 0).
+- **L230** `cx, cy = SCREEN_CENTER`: the axes cross at the cube's center, (0, 0).
+- **L231** `x_end` = 500 − 20 = 480 and `y_end` = 290 are the positive ends of the axes.
+- **L232–233** Axis colour, points 1 pixel wide.
+- **L234** The X axis from (−480, 0) to (480, 0).
+- **L235** The Y axis from (0, −380) to (0, 290).
+- **L237–238** Two short lines from (470, ±5) to the tip (480, 0) make the X arrowhead.
+- **L239–240** Two short lines from (±5, 280) to the tip (0, 290) make the Y arrowhead.
+- **L241–243** The labels `X`, `Y` and `O` (the origin).
 
-### Drawing functions
+### L246–250: `fade` (Step 8)
 
-`draw_text` sets the colour, positions the text cursor with `glRasterPos2f`, and
-draws each character with GLUT's 8x13 bitmap font.
+- **L248–249** For each channel, `back + (value - back) * HIDDEN_FADE` moves the colour half way toward the background. For example, red 0.25 becomes 0.025 + (0.25 − 0.025) × 0.5 = 0.1375.
+- **L250** Returns the faded (r, g, b).
 
-`draw_bresenham_line(start, end)` is Step 7: `x0, y0 = start`, `x1, y1 = end`,
-`dx = abs(x1-x0)`, `dy = -abs(y1-y0)`, `step_x`/`step_y` = +1 or -1 toward the
-end, `error = dx + dy`, then the loop of plot, test the end, update by
-`2*error`. Points are sent with `glVertex2i` between `glBegin(GL_POINTS)` and
-`glEnd`.
+### L253–277: `draw_cube`
 
-`draw_axes` draws the X axis and the Y axis through the cube center with the
-same Bresenham routine, four short lines for the arrowheads, and the text
-labels X, Y and O (the origin).
+- **L255** `GL.glPointSize(2.0)`: edges are drawn with 2-pixel points.
+- **L257–260** Hidden edges first, in faded colours. `EDGES[index]` gives the two vertex indices, and `projected_2d` gives their screen points.
+- **L261–264** Visible edges in full colour, drawn after the faded ones so they stay on top where lines overlap.
+- **L266–271** Yellow dots, 7 pixels wide, for the visible vertices only.
+- **L273–277** For each label from `place_labels`: fill a background-coloured rectangle from (x − 2, y − 3) to (x + width + 2, y + 13) with `glRectf`, then draw the text on it. The box hides an axis line passing behind the text.
 
-`fade(color)` is Step 8's blend toward the background. `draw_cube` draws faded
-edges, then bright edges, then the yellow dots (`glVertex2i`, 7 pixels wide),
-then each label over a small background-coloured rectangle (`glRectf`) so an axis
-behind it does not hurt readability.
+### L280–285: `labels_overlap`
 
-`labels_overlap` tests whether two text boxes intersect on both the x and y
-ranges. `place_labels` is Step 9.
+- **L282–283** Unpack the two labels as (text, x, y).
+- **L284–285** Two boxes overlap only if they overlap both left-to-right and bottom-to-top. Each box is `len(text) * 8` pixels wide and 16 pixels tall.
 
-### Window callbacks
+### L288–316: `place_labels` (Step 9)
 
-```python
-def display():
-    GL.glClear(GL.GL_COLOR_BUFFER_BIT)   # erase the previous frame
-    GL.glLoadIdentity()
-    ...header lines, legend...
-    draw_axes()
-    draw_cube()
-    GLUT.glutSwapBuffers()               # show the finished frame (double buffering)
-```
+- **L296** `placed` collects labels that already have a position.
+- **L297** Handles the top row first (`True`), then the bottom row (`False`).
+- **L298–300** Picks the visible vertices in this row (y ≥ center y means top) and sorts them left to right by x.
+- **L301** `enumerate` gives each vertex's position in the row: 0 is leftmost.
+- **L302–304** Builds the text, e.g. `F (-108, 100)`, and its width (13 characters × 8 = 104 px).
+- **L305–306** Leftmost: the label ends 10 px left of the vertex: `x - 10 - width`.
+- **L307–308** Rightmost: the label starts 10 px right of the vertex: `x + 10`.
+- **L309–310** Any vertex in between: the label is centred: `x - width / 2`.
+- **L311** Top-row labels go 8 px above the vertex; bottom-row labels 18 px below.
+- **L312** The direction to move if there is a clash: up (+16) for the top row, down (−16) for the bottom row.
+- **L313–314** While the label overlaps any placed label, move it one line further from the cube.
+- **L315** Records the final position.
+- **L316** Returns all labels.
 
-```python
-def reshape(width, height):
-    ...fit a 1000x800 area into the new window, keeping the aspect ratio...
-    GL.glOrtho(-WIDTH/2, WIDTH/2, -HEIGHT/2, HEIGHT/2, -1, 1)
-```
+### L319–337: `display` (draws one frame)
 
-`glOrtho` makes the window coordinates run from -500 to 500 across and -400 to
-400 up and down, so (0, 0) is the middle and one unit is one pixel.
+- **L320** `glClear` fills the window with the background colour.
+- **L321** `glLoadIdentity` resets any leftover drawing transform.
+- **L322** `left, top` = (−480, 375): the top-left corner for the header text.
+- **L323–324** Line 1: the controls.
+- **L325–326** Line 2: the current angle and s.
+- **L327–328** Line 3: the visible faces, e.g. `Front, Left`.
+- **L329–334** Line 4: the colour legend. After each item, x moves right by (length + 4) × 8 pixels.
+- **L335** Draws the axes first, so the cube appears on top of them.
+- **L336** Draws the cube.
+- **L337** `glutSwapBuffers` shows the finished frame. The frame is drawn off screen first (double buffering), so it doesn't flicker.
 
-```python
-def special_keys(key, _x, _y):
-    global angle
-    if key == GLUT.GLUT_KEY_RIGHT:   step = ANGLE_STEP
-    elif key == GLUT.GLUT_KEY_LEFT:  step = -ANGLE_STEP
-    else:                            return
-    angle = math.remainder(angle + step, 360.0)   # keep in [-180, 180]
-    update_cube()                                 # recalculate everything
-    GLUT.glutPostRedisplay()                      # ask GLUT to call display()
-```
+### L340–350: `reshape` (window size and coordinates)
 
-```python
-def keyboard(key, _x, _y):
-    if key == b"\x1b":               # Esc
-        GLUT.glutLeaveMainLoop()
-```
+- **L341** Guards against a zero-sized window.
+- **L342** `scale` is the smaller of width/1000 and height/800, so the whole 1000x800 picture fits.
+- **L343** The size of the drawing area after scaling.
+- **L344–345** `glViewport` centres that area in the window, leaving bars at the sides or top if the shape differs.
+- **L346–348** `GL.glOrtho(-WIDTH / 2, WIDTH / 2, -HEIGHT / 2, HEIGHT / 2, -1, 1)`, i.e. (−500, 500, −400, 400), makes window coordinates run −500 to 500 across and −400 to 400 up and down, so (0, 0) is the middle and one unit is one pixel. This only maps coordinates to the screen; the cube's 3D-to-2D projection is done by hand in `project_point`.
+- **L349–350** Switches back to the normal drawing matrix and resets it.
 
-### `main`
+### L353–363: `special_keys` (arrow keys)
 
-1. Checks the settings: `S` must be a positive integer, `SCREEN_CENTER` two
-   integers, the cube must fit in the window at its widest point (45 degrees,
-   where the corners are `S*sqrt(2)` from the Y axis), and `ANGLE_STEP` must be
-   positive. Otherwise it raises an error.
-2. `cube_3d = cube_vertices(S)`, then prints the 8 starting vertices and the
-   edge list.
-3. Creates the window: `glutInit`, double-buffered RGB mode, size, title, and
-   closing the window makes the main loop return.
-4. Sets the background colour, the first view, and registers the four callbacks:
-   `display`, `reshape`, `keyboard`, `special_keys`.
-5. `update_cube()` computes and prints the first frame (0 degrees).
-6. `glutMainLoop()` waits for events; each arrow key press runs
-   `special_keys` -> `update_cube` -> `display`.
+- **L354** `global angle`: the function changes the module's angle.
+- **L355–356** Right arrow: `step = +5`.
+- **L357–358** Left arrow: `step = -5`.
+- **L359–360** Any other special key: do nothing.
+- **L361** `math.remainder(angle + step, 360.0)` keeps the angle between −180 and 180. For example, 180 + 5 = 185 becomes −175.
+- **L362** `update_cube()` recalculates all 3D and 2D values and prints them.
+- **L363** `glutPostRedisplay()` asks GLUT to call `display` and redraw.
 
-The `if __name__ == "__main__": main()` guard runs `main` only when the file is
-run directly, not when it is imported.
+### L366–368: `keyboard` (ordinary keys)
+
+- **L367–368** If the key is Esc (`b"\x1b"`), leave the main loop, which ends the program.
+
+### L371–405: `main` (startup)
+
+- **L372** `global cube_3d`: `main` fills the module's vertex list.
+- **L373–374** `S` must be a positive integer.
+- **L375–376** `SCREEN_CENTER` must be two integers, so the 2D points stay integers.
+- **L377–382** The cube must fit in the window at every angle. Its widest view is at 45 degrees, where corners are S·√2 = 141.4 from the Y axis; 141.4 ≤ 500 and 100 ≤ 400, so it fits.
+- **L383–384** `ANGLE_STEP` must be a positive, finite number.
+- **L386** `cube_3d = cube_vertices(S)` builds the 8 vertices (Step 1).
+- **L387–390** Prints the starting vertices and the list of 12 edges.
+- **L392** `glutInit` starts GLUT.
+- **L393** Asks for double buffering and RGB colour.
+- **L394–395** Sets the window size and creates the window with its title.
+- **L396–397** Closing the window makes the main loop return instead of killing Python abruptly.
+- **L398** Sets the background colour used by `glClear`.
+- **L399** Sets up the coordinates once with `reshape`.
+- **L400–403** Registers the callbacks: `display` to draw, `reshape` on resize, `keyboard` for Esc, `special_keys` for the arrows.
+- **L404** `update_cube()` computes and prints the first frame at 0 degrees.
+- **L405** `glutMainLoop()` waits for events. Each arrow press runs `special_keys` → `update_cube` → `display`.
+
+### L408–409: entry point
+
+- **L408–409** `if __name__ == "__main__":` followed by `main()` runs `main` only when the file is run directly, not when another file imports it.

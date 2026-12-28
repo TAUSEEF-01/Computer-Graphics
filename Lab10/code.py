@@ -95,8 +95,9 @@ def cube_vertices(s: int) -> list[Point3D]:
 def rotation_y_matrix(angle_degrees: float) -> Matrix:
     """Class 11, page 24: rotation about the Y axis.
 
-    The slide's text for Znew mentions Yold, but its matrix row
-    (-sin, 0, cos, 0) gives Znew = -Xold * sin + Zold * cos, used here.
+    The slide's text for Znew (and the page 27 example) uses Yold, but the
+    matrix row (-sin, 0, cos, 0) gives Znew = -Xold * sin + Zold * cos, used
+    here. The page 27 example matches either way only because cos 90 = 0.
     """
     theta = math.radians(angle_degrees)
     cosine, sine = math.cos(theta), math.sin(theta)
@@ -119,8 +120,8 @@ def transform_point(matrix: Matrix, point: Point3D) -> Point3D:
 def project_point(point: Point3D) -> Point2D:
     """Orthographically project a 3D vertex, shift it to the screen center, and
     round it to whole pixels."""
-    x, y, _z, _w = transform_point(ORTHOGRAPHIC, point)
-    return round(SCREEN_CENTER[0] + x), round(SCREEN_CENTER[1] + y)
+    x, y, _z, _w = transform_point(ORTHOGRAPHIC, point) #  Drop z and w.
+    return round(SCREEN_CENTER[0] + x), round(SCREEN_CENTER[1] + y) # Shift to the screen center and round to whole pixels.
 
 
 def tidy(value: float, digits: int) -> float:
